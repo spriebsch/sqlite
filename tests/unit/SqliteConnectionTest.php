@@ -13,9 +13,11 @@ namespace spriebsch\sqlite;
 
 use Exception;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Small;
 use PHPUnit\Framework\TestCase;
 use const SQLITE3_ASSOC;
 
+#[Small]
 #[CoversClass(SqliteConnection::class)]
 class SqliteConnectionTest extends TestCase
 {

@@ -28,25 +28,9 @@
     "ext-sqlite3": "*"
   },
   "scripts": {
-    "post-autoload-dump": "composer generate-autoloader",
-    "generate-autoloader": "tools/phpab --basedir src --output src/autoload.php composer.json",
-    "clean": "rm -rf build/*",
-    "test": "tools/phpunit",
-    "mutation-test": [
-      "rm build/infection.log",
-      "tools/infection"
-    ],
-    "code-coverage": [
-      "rm -rf build/code-coverage",
-      "@putenv XDEBUG_MODE=coverage",
-      "tools/phpunit --coverage-html build/code-coverage"
-    ],
-    "path-coverage": [
-      "rm -rf build/code-coverage",
-      "@putenv XDEBUG_MODE=coverage",
-      "tools/phpunit --coverage-html build/code-coverage --path-coverage"
-    ],
-    "show-coverage": "gio open build/code-coverage/index.html",
-    "update-tools": "phive update"
+    "test": "phpunit",
+    "code-coverage": "XDEBUG_MODE=coverage phpunit --testsuite unit --coverage-text",
+    "path-coverage": "XDEBUG_MODE=coverage phpunit --path-coverage --coverage-text",
+    "mutation-test": "XDEBUG_MODE=coverage infection --threads=4"
   }
 }
