@@ -11,74 +11,36 @@
 
 namespace spriebsch\sqlite;
 
-/**
- * @codeCoverageIgnore
- */
+use Throwable;
+
 abstract class SqliteSchema
 {
-    protected function __construct(private readonly Connection $connection) {}
+    final protected function __construct(private readonly Connection $connection) {}
 
     public static function from(Connection $connection): static
     {
         return new static($connection);
     }
 
-    public function createIfNotExists(): void
+    final public function createIfNotExists(): void
     {
-        if ($this->databaseSchemaExists($this->connection)) {
-            return;
-        }
+        $this->connection->exec('BEGIN IMMEDIATE');
 
-        $this->createDatabaseSchema($this->connection);
-    }
-
-    private function databaseSchemaExists(Connection $connection): bool
-    {
-        if ($this->databaseDoesNotExist($connection)) {
-            return false;
-        }
-
-        return $this->schemaExists($connection);
-    }
-
-    private function databaseDoesNotExist(Connection $connection): bool
-    {
-        if ($connection->isInMemoryDatabase()) {
-            return false;
-        }
-
-        return !$this->databaseExists($connection->database());
-    }
-
-    private function databaseExists(string $database): bool
-    {
-        return is_file($database);
-    }
-
-    private function createDatabaseSchema(Connection $connection): void
-    {
-        if (!$connection->isInMemoryDatabase()) {
-            if ($this->databaseDirectoryDoesNotExist($connection->database())) {
-                $this->createDatabaseDirectory($connection->database());
+        try {
+            if (!$this->schemaExists($this->connection)) {
+                $this->createSchema($this->connection);
             }
+
+            $this->connection->exec('COMMIT');
+        } catch (Throwable $failure) {
+            try {
+                $this->connection->exec('ROLLBACK');
+            } catch (Throwable) {
+                // SQLite may already have rolled back. Preserve the original failure.
+            }
+
+            throw $failure;
         }
-
-        $this->createSchema($connection);
-    }
-
-    private function createDatabaseDirectory(string $database): void
-    {
-        mkdir($this->databaseDirectory($database), 0755, true);
-    }
-
-    private function databaseDirectoryDoesNotExist(string $database): bool
-    {
-        return !is_dir($this->databaseDirectory($database));
-    }
-
-    private function databaseDirectory($database): string
-    {
-        return dirname($database);
     }
 
     abstract protected function schemaExists(Connection $connection): bool;
