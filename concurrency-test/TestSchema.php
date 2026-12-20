@@ -7,28 +7,31 @@ final class TestSchema extends SqliteSchema
 {
     protected function schemaExists(Connection $connection): bool
     {
-        $result = $connection->query("SELECT sql FROM sqlite_master WHERE name='positions'");
-        $row = $result->fetchArray(SQLITE3_ASSOC);
+        $columns = $connection->query('PRAGMA table_info(positions)');
+        $names = [];
 
-        if ($row === false) {
+        while ($column = $columns->fetchArray(SQLITE3_ASSOC)) {
+            $names[] = $column['name'];
+        }
+
+        if ($names === []) {
             return false;
         }
 
-        return $row['sql'] !== $this->sql();
+        if ($names !== ['id', 'handlerId', 'eventId', 'timestamp']) {
+            throw new RuntimeException('Unexpected columns in positions');
+        }
+
+        return true;
     }
 
     protected function createSchema(Connection $connection): void
     {
-        $connection->exec($this->sql());
-    }
-
-    private function sql(): string
-    {
-        return 'CREATE TABLE `positions` (
-            `id` INTEGER PRIMARY KEY,
-            `handlerId` TEXT UNIQUE,
-            `eventId` TEXT,
-            `timestamp` TEXT
-        );';
+        $connection->exec('CREATE TABLE positions (
+            id INTEGER PRIMARY KEY,
+            handlerId TEXT UNIQUE,
+            eventId TEXT,
+            timestamp TEXT
+        )');
     }
 }

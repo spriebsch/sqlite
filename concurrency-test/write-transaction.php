@@ -4,7 +4,7 @@ use spriebsch\sqlite\SqliteConnection;
 
 require __DIR__ . '/../vendor/autoload.php';
 
-$db = SqliteConnection::from(__DIR__ . '/db.sqlite');
+$db = SqliteConnection::from(__DIR__ . '/../build/concurrency/db.sqlite');
 
 $db->exec('BEGIN TRANSACTION');
 

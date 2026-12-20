@@ -4,7 +4,7 @@ use spriebsch\sqlite\SqliteConnection;
 
 require __DIR__ . '/../vendor/autoload.php';
 
-$db = SqliteConnection::from(__DIR__ . '/db.sqlite', 5000);
+$db = SqliteConnection::from(__DIR__ . '/../build/concurrency/db.sqlite', 5000);
 
 $readStatement = $db->prepare(
     'SELECT handlerId,eventId,timestamp FROM positions WHERE handlerId=:handlerId',
