@@ -11,24 +11,35 @@
 
 namespace spriebsch\sqlite;
 
+use InvalidArgumentException;
+use RuntimeException;
 use SQLite3;
 use SQLite3Result;
 use SQLite3Stmt;
 
-final readonly class SqliteConnection implements Connection
+final class SqliteConnection implements Connection
 {
-    private SQLite3 $connection;
+    private const DEFAULT_TIMEOUT_MS = 10000;
 
-    private function __construct(private string $database) {}
+    private ?SQLite3 $connection = null;
+
+    private function __construct(
+        private readonly string $database,
+        private readonly int $busyTimeoutMs,
+    ) {}
 
     public static function memory(): self
     {
-        return new self(':memory:');
+        return self::from(':memory:');
     }
 
-    public static function from(string $database): self
+    public static function from(string $database, int $busyTimeoutMs = self::DEFAULT_TIMEOUT_MS): self
     {
-        return new self($database);
+        if ($busyTimeoutMs < 0) {
+            throw new InvalidArgumentException('Busy timeout must be non-negative');
+        }
+
+        return new self($database, $busyTimeoutMs);
     }
 
     public function isInMemoryDatabase(): bool
@@ -43,32 +54,53 @@ final readonly class SqliteConnection implements Connection
 
     public function prepare(string $statement): SQLite3Stmt
     {
-        return $this->connection()->prepare($statement);
+        $this->validateSql($statement);
+
+        return $this->connection()->prepare($statement) ?: throw new RuntimeException('SQLite failed to prepare statement');
     }
 
     public function exec(string $statement): bool
     {
-        return $this->connection()->exec($statement);
+        $this->validateSql($statement);
+
+        return $this->connection()->exec($statement) ?: throw new RuntimeException('SQLite failed to execute statement');
     }
 
     public function query(string $query): SQLite3Result
     {
-        return $this->connection()->query($query);
+        $this->validateSql($query);
+
+        return $this->connection()->query($query) ?: throw new RuntimeException('SQLite failed to query statement');
     }
 
-    public function escapeString(string $value): string
+    private function validateSql(string $sql): void
     {
-        return $this->connection()->escapeString($value);
+        if (trim($sql) === '') {
+            throw new InvalidArgumentException('SQL must not be empty');
+        }
     }
 
-    public function connection(): Sqlite3
+    private function connection(): SQLite3
     {
-        if (!isset($this->connection)) {
-            $this->connection = new SQLite3($this->database);
-            $this->connection->enableExceptions(true);
-            $this->connection->exec('PRAGMA busy_timeout=10000');
+        return $this->connection ??= $this->open();
+    }
+
+    private function open(): SQLite3
+    {
+        $directory = dirname($this->database);
+        if (!is_dir($directory)) {
+            // Another process may create the directory between the check and mkdir.
+            @mkdir($directory, 0755, true);
+
+            if (!is_dir($directory)) {
+                throw new RuntimeException('Cannot create database directory ' . $directory);
+            }
         }
 
-        return $this->connection;
+        $connection = new SQLite3($this->database);
+        $connection->enableExceptions(true);
+        $connection->busyTimeout($this->busyTimeoutMs);
+
+        return $connection;
     }
 }

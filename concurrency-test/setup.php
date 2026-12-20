@@ -10,4 +10,4 @@ $db = SqliteConnection::from(__DIR__ . '/db.sqlite');
 $schema = TestSchema::from($db);
 $schema->createIfNotExists();
 
-var_dump($db, $db->connection(), $schema);
+var_dump($db, $schema);

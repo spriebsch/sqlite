@@ -1,124 +1,130 @@
 <?php declare(strict_types=1);
 
-/*
- * This file is part of Sqlite.
- *
- * (c) Stefan Priebsch <stefan@priebsch.de>
- *
- * For the full copyright and license information, please view the LICENSE
- * file that was distributed with this source code.
- */
-
 namespace spriebsch\sqlite;
 
 use Exception;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Small;
 use PHPUnit\Framework\TestCase;
-use const SQLITE3_ASSOC;
+use ReflectionProperty;
+use RuntimeException;
+use SQLite3;
 
 #[Small]
 #[CoversClass(SqliteConnection::class)]
-class SqliteConnectionTest extends TestCase
+final class SqliteConnectionTest extends TestCase
 {
-    private SqliteConnection $connection;
-
-    protected function setUp(): void
+    public function test_memory_database(): void
     {
-        $this->connection = SqliteConnection::from(':memory:');
-
-        $schema = new class($this->connection) extends SqliteSchema {
-            public function __construct(Connection $connection)
-            {
-                parent::__construct($connection);
-            }
-
-            protected function schemaExists(Connection $connection): bool
-            {
-                return false;
-            }
-
-            protected function createSchema(Connection $connection): void
-            {
-                $connection->exec(
-                    'CREATE TABLE `test` (
-                        `id` INTEGER PRIMARY KEY,
-                        `value` TEXT
-                    );'
-                );
-            }
-        };
-
-        $schema->createIfNotExists();
+        $db = SqliteConnection::memory();
+        self::assertSame(':memory:', $db->database());
+        self::assertTrue($db->isInMemoryDatabase());
+        self::assertTrue(SqliteConnection::from(':memory:')->isInMemoryDatabase());
+        self::assertFalse(SqliteConnection::from('db.sqlite')->isInMemoryDatabase());
     }
 
-    public function test_can_use_in_memory_database(): void
+    public function test_binds_text_and_binary_values(): void
     {
-        $this->assertEquals(':memory:', SqliteConnection::memory()->database());
+        $db = SqliteConnection::memory();
+        self::assertTrue($db->exec('CREATE TABLE items (name TEXT, data BLOB)'));
+        $statement = $db->prepare('INSERT INTO items VALUES (:name, :data)');
+        $statement->bindValue(':name', "O'Reilly", SQLITE3_TEXT);
+        $statement->bindValue(':data', "a\0b", SQLITE3_BLOB);
+        $statement->execute();
+
+        self::assertSame(["O'Reilly", "a\0b"], $db->query('SELECT * FROM items')->fetchArray(SQLITE3_NUM));
     }
 
-    public function test_executes_statements(): void
+    public function test_reports_failure_to_create_directory(): void
     {
-        $this->assertTrue($this->connection->exec("INSERT INTO test (value) VALUES ('the-value')"));
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Cannot create database directory ' . __FILE__);
+        SqliteConnection::from(__FILE__ . '/db.sqlite')->exec('SELECT 1');
     }
 
-    public function test_exception_when_executing_statement_fails(): void
+    public function test_creates_missing_parent_directories_on_first_use(): void
+    {
+        $root = sys_get_temp_dir() . '/' . bin2hex(random_bytes(16));
+        $path = $root . '/nested/db.sqlite';
+
+        try {
+            $db = SqliteConnection::from($path);
+            self::assertDirectoryDoesNotExist($root);
+            $db->exec('SELECT 1');
+            self::assertFileExists($path);
+            self::assertSame(0755 & ~umask(), fileperms(dirname($path)) & 0777);
+        } finally {
+            unset($db);
+            if (is_file($path)) {
+                unlink($path);
+            }
+            if (is_dir(dirname($path))) {
+                rmdir(dirname($path));
+            }
+            if (is_dir($root)) {
+                rmdir($root);
+            }
+        }
+    }
+
+    public function test_rejects_negative_timeout(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        SqliteConnection::from(':memory:', -1);
+    }
+
+    public function test_busy_timeout_in_milliseconds(): void
+    {
+        self::assertSame([10000], SqliteConnection::memory()->query('PRAGMA busy_timeout')->fetchArray(SQLITE3_NUM));
+        self::assertSame([0], SqliteConnection::from(':memory:', 0)->query('PRAGMA busy_timeout')->fetchArray(SQLITE3_NUM));
+        self::assertSame([25], SqliteConnection::from(':memory:', 25)->query('PRAGMA busy_timeout')->fetchArray(SQLITE3_NUM));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function operations(): iterable
+    {
+        foreach (['exec', 'prepare', 'query'] as $method) {
+            yield $method => [$method];
+        }
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function emptyStatements(): iterable
+    {
+        foreach (self::operations() as $method => $_) {
+            yield "$method empty" => [$method, ''];
+            yield "$method whitespace" => [$method, " \t\n"];
+        }
+    }
+
+    #[DataProvider('emptyStatements')]
+    public function test_rejects_empty_sql(string $method, string $sql): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('SQL must not be empty');
+        SqliteConnection::from(__FILE__ . '/db.sqlite')->$method($sql);
+    }
+
+    #[DataProvider('operations')]
+    public function test_reports_invalid_sql(string $method): void
     {
         $this->expectException(Exception::class);
         $this->expectExceptionMessage('no such table');
-
-        $this->connection->exec("INSERT INTO doesNotExist (value) VALUES ('the-value')");
+        SqliteConnection::memory()->$method('SELECT * FROM missing');
     }
 
-    public function test_prepares_statements(): void
+    #[DataProvider('operations')]
+    public function test_translates_native_false_returns(string $method): void
     {
-        $this->insertRow($this->connection);
+        $native = $this->createStub(SQLite3::class);
+        $native->method($method)->willReturn(false);
+        $db = SqliteConnection::memory();
+        (new ReflectionProperty($db, 'connection'))->setValue($db, $native);
 
-        $result = $this->connection->prepare('SELECT * FROM test')->execute();
-
-        $this->assertEquals($this->rowAsArray(), $result->fetchArray(SQLITE3_ASSOC));
-    }
-
-    public function test_exception_when_preparing_statement_fails(): void
-    {
-        $this->expectException(Exception::class);
-        $this->expectExceptionMessage('no such table');
-
-        $this->connection->prepare('SELECT * FROM doesNotExist');
-    }
-
-    public function test_query_returns_result(): void
-    {
-        $this->insertRow($this->connection);
-
-        $result = $this->connection->query('SELECT * FROM test');
-
-        $this->assertEquals($this->rowAsArray(), $result->fetchArray(SQLITE3_ASSOC));
-    }
-
-    public function test_escape_string_allows_manual_value_insertion(): void
-    {
-        $original = "O'Reilly";
-        $escaped = $this->connection->escapeString($original);
-
-        // Basic expectation: single quotes are doubled for SQL string literals
-        $this->assertSame("O''Reilly", $escaped);
-
-        // Use the escaped value in a raw SQL statement and ensure round-trip integrity
-        $this->connection->exec("INSERT INTO test (value) VALUES ('$escaped')");
-
-        $result = $this->connection->query('SELECT value FROM test ORDER BY id DESC LIMIT 1');
-        $row = $result->fetchArray(SQLITE3_ASSOC);
-        $this->assertSame($original, $row['value']);
-    }
-
-    private function insertRow(SqliteConnection $connection): void
-    {
-        $connection->exec("INSERT INTO test (value) VALUES ('the-value')");
-    }
-
-    private function rowAsArray(): array
-    {
-        return ['id' => 1, 'value' => 'the-value'];
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('SQLite failed to ' . $method);
+        $db->$method('SELECT 1');
     }
 }
