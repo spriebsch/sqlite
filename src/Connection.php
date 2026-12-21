@@ -22,7 +22,8 @@ interface Connection
 
     public function prepare(string $statement): SQLite3Stmt;
 
-    public function exec(string $statement): bool;
+    /** Implementations must throw on failure, including transaction commands. */
+    public function exec(string $statement): true;
 
     public function query(string $query): SQLite3Result;
 }

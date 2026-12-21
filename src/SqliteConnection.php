@@ -59,7 +59,7 @@ final class SqliteConnection implements Connection
         return $this->connection()->prepare($statement) ?: throw new RuntimeException('SQLite failed to prepare statement');
     }
 
-    public function exec(string $statement): bool
+    public function exec(string $statement): true
     {
         $this->validateSql($statement);
 
