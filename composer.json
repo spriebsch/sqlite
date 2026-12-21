@@ -29,8 +29,16 @@
   },
   "scripts": {
     "test": "phpunit",
-    "code-coverage": "XDEBUG_MODE=coverage phpunit --testsuite unit --coverage-text",
+    "code-coverage": "XDEBUG_MODE=coverage phpunit --testsuite unit --coverage-text --coverage-clover build/unit.xml",
     "path-coverage": "XDEBUG_MODE=coverage phpunit --path-coverage --coverage-text",
-    "mutation-test": "XDEBUG_MODE=coverage infection --threads=4"
+    "mutation-test": "XDEBUG_MODE=coverage infection --threads=4 --min-msi=100 --no-progress",
+    "verify": [
+      "@composer validate --strict",
+      "@test",
+      "phpstan analyse --no-progress",
+      "@code-coverage",
+      "@php -r '$metrics = simplexml_load_file(\"build/unit.xml\")->project->metrics; exit((int) $metrics[\"statements\"] > 0 && (int) $metrics[\"statements\"] === (int) $metrics[\"coveredstatements\"] ? 0 : 1);'",
+      "@mutation-test"
+    ]
   }
 }
