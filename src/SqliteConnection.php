@@ -16,6 +16,8 @@ use RuntimeException;
 use SQLite3;
 use SQLite3Result;
 use SQLite3Stmt;
+use function dirname;
+use function trim;
 
 final class SqliteConnection implements Connection
 {
